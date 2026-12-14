@@ -99,7 +99,7 @@
       <p class="lede" style="font-size:15.5px;color:var(--ink)">
         Two quick picks: first the <b>mark</b> (the symbol), then the <b>name</b>. All options share the tagline
         <i>Made in Harlem. Stayed in Harlem.</i> At the end there's an optional space for feedback or your own ideas.
-        Your picks go straight to the Cambio Labs team by email; nothing is posted publicly.
+        Your picks go straight to the Cambio Labs team; nothing is posted publicly.
     </section>
 
     <section id="s-mark" aria-labelledby="h-mark">
@@ -128,7 +128,7 @@
       </div>
       <p class="err" id="sendErr" hidden></p>
       <p class="note" style="margin-top:14px">
-        Opens your email app with your name, your two picks and your note ready to send to the Cambio Labs team.
+        One tap and it&rsquo;s recorded: your name, your two picks and your note go straight to the Cambio Labs team.
         Made a mistake? Just vote again — only your latest vote counts.
       </p>
     </section>
@@ -141,19 +141,20 @@
       <div class="tick">&#10003;</div>
       <h2>Your vote is in</h2>
       <div class="sum" id="confirmSum"></div>
-      <p class="lede" style="margin:0 auto">Emailed to the Cambio Labs team. Voting stays open until midnight on Tuesday, December 15 (ET) — if you change your mind, come back and vote again; only your latest vote counts.</p>
+      <p class="lede" style="margin:0 auto">Recorded with the Cambio Labs team. Voting stays open until midnight on Tuesday, December 15 (ET) — if you change your mind, come back and vote again; only your latest vote counts.</p>
     </div>
   </section>
 
   <!-- email fallback -->
   <section id="fallback" class="panel" hidden>
-    <h2>Last step — send it from your email app</h2>
-    <p class="lede">Your email app should have just opened with your vote already filled in and addressed to <b>edwin@cambiolabs.org</b>. Press send there and you&rsquo;re done.</p>
+    <h2>That didn&rsquo;t go through</h2>
+    <p class="lede">Usually a momentary connection thing. Try once more &mdash; or email your vote instead, same result.</p>
     <div class="btnrow">
-      <a class="btn ghost" id="mailtoBtn" href="#">Open email app again</a>
-      <button class="btn" id="sentIt" type="button">I sent it</button>
+      <button class="btn" id="retry" type="button">Try again</button>
+      <a class="btn ghost" id="mailtoBtn" href="#">Email it instead</a>
+      <button class="btn ghost" id="sentIt" type="button">I emailed it</button>
     </div>
-    <p class="note" style="margin-top:12px">No email app on this device? Copy this and email it to <b>edwin@cambiolabs.org</b>:</p>
+    <p class="note" style="margin-top:12px">For email: copy this and send it to <b>edwin@cambiolabs.org</b>:</p>
     <div class="panel" style="margin-top:8px;background:#f4f2ec"><pre id="fallbackText" style="white-space:pre-wrap;font:14px/1.5 inherit"></pre></div>
   </section>
 
@@ -191,6 +192,7 @@ var NAMES = [
 ];
 var CLOSE_AT = new Date('2026-12-16T00:00:00-05:00'); /* end of Tuesday Dec 15, ET */
 var TO = 'edwin@cambiolabs.org';
+var TOPIC = 'harlemvote-BbCTUQGIEfBvtkZx'; /* private vote channel (ntfy.sh) — do not share this URL in the group text */
 
 /* ---------- helpers ---------- */
 var $ = function(s){ return document.querySelector(s); };
@@ -307,11 +309,22 @@ function showFallback(){
   $('#fallback').scrollIntoView({block:'start'});
 }
 function submit(){
-  /* no third party: open the voter's mail app with the ballot pre-filled,
-     then show the copyable version + "I sent it" path */
-  store('hlv-voted', {fellow:fellow, at:Date.now()});
-  try{ window.location.href = mailtoHref(); }catch(e){}
-  showFallback();
+  var btn = $('#send'); btn.disabled = true; btn.textContent = 'Sending…'; $('#sendErr').hidden = true;
+  var ctl = ('AbortController' in window) ? new AbortController() : null;
+  var killer = setTimeout(function(){ if(ctl) ctl.abort(); }, 12000);
+  fetch('https://ntfy.sh/' + TOPIC, {
+    method:'POST',
+    headers:{
+      'Title': ('Harlem vote - '+FELLOWS[fellow]+': '+markName(pick.mark)+' + '+nameFull(pick.name)).replace(/[^\x00-\xFF]/g,'?'),
+      'Tags': 'ballot'
+    },
+    body: ballotText(),
+    signal: ctl ? ctl.signal : undefined
+  }).then(function(r){
+    if(r.ok){ store('hlv-voted', {fellow:fellow, at:Date.now()}); showConfirm(); }
+    else { showFallback(); }
+  }).catch(function(){ showFallback(); })
+  .finally(function(){ clearTimeout(killer); btn.disabled = false; btn.textContent = 'Send my vote'; sync(); });
 }
 
 /* ---------- boot ---------- */
@@ -326,6 +339,7 @@ function start(){
   buildVote();
   $('#send').addEventListener('click', submit);
   $('#sentIt').addEventListener('click', showConfirm);
+  $('#retry').addEventListener('click', function(){ $('#fallback').hidden = true; submit(); });
   var v = read('hlv-voted', null);
   if(v && v.fellow === fellow){
     /* welcome-back note, still allow re-vote */
