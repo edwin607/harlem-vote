@@ -193,6 +193,16 @@ var NAMES = [
 var CLOSE_AT = new Date('2026-12-16T00:00:00-05:00'); /* end of Tuesday Dec 15, ET */
 var TO = 'edwin@cambiolabs.org';
 var TOPIC = 'harlemvote-BbCTUQGIEfBvtkZx'; /* private vote channel (ntfy.sh) — do not share this URL in the group text */
+var TOPIC_STATS = 'harlemvote-stats-CnBYWeqlnuAo'; /* private analytics channel — owner only */
+
+/* anonymous-ish usage ping: first name key only, no picks content except on send */
+function ping(ev, detail){
+  try{
+    var body = ev + ' | ' + (fellow||'gate') + (detail ? ' | '+detail : '');
+    if(navigator.sendBeacon){ navigator.sendBeacon('https://ntfy.sh/'+TOPIC_STATS, body); }
+    else { fetch('https://ntfy.sh/'+TOPIC_STATS, {method:'POST', body: body, keepalive: true}).catch(function(){}); }
+  }catch(e){}
+}
 
 /* ---------- helpers ---------- */
 var $ = function(s){ return document.querySelector(s); };
@@ -264,11 +274,11 @@ function buildVote(){
   $('#nameCards').innerHTML = shuffled(NAMES).map(cardName).join('');
   $('#markCards').addEventListener('click', function(e){
     var b = e.target.closest('[data-mark]'); if(!b) return;
-    pick.mark = b.dataset.mark; sync();
+    pick.mark = b.dataset.mark; ping('pick_mark', b.dataset.mark); sync();
   });
   $('#nameCards').addEventListener('click', function(e){
     var b = e.target.closest('[data-name]'); if(!b) return;
-    pick.name = b.dataset.name; sync();
+    pick.name = b.dataset.name; ping('pick_name', b.dataset.name); sync();
   });
   $('#why').addEventListener('input', function(e){
     pick.why = e.target.value; $('#whyCount').textContent = e.target.value.length;
@@ -312,6 +322,7 @@ function submit(){
   var btn = $('#send'); btn.disabled = true; btn.textContent = 'Sending…'; $('#sendErr').hidden = true;
   var ctl = ('AbortController' in window) ? new AbortController() : null;
   var killer = setTimeout(function(){ if(ctl) ctl.abort(); }, 12000);
+  ping('send_click');
   fetch('https://ntfy.sh/' + TOPIC, {
     method:'POST',
     headers:{
@@ -321,9 +332,9 @@ function submit(){
     body: ballotText(),
     signal: ctl ? ctl.signal : undefined
   }).then(function(r){
-    if(r.ok){ store('hlv-voted', {fellow:fellow, at:Date.now()}); showConfirm(); }
-    else { showFallback(); }
-  }).catch(function(){ showFallback(); })
+    if(r.ok){ store('hlv-voted', {fellow:fellow, at:Date.now()}); ping('confirmed'); showConfirm(); }
+    else { ping('send_failed_http_'+r.status); showFallback(); }
+  }).catch(function(){ ping('send_failed_net'); showFallback(); })
   .finally(function(){ clearTimeout(killer); btn.disabled = false; btn.textContent = 'Send my vote'; sync(); });
 }
 
@@ -334,8 +345,10 @@ function start(){
     $('#vote').hidden = true; $('#gate').hidden = true; $('#confirm').hidden = true;
     $('#closed').hidden = false;
     $('#deadlineChip').innerHTML = 'Closed · midnight Tue, Dec 15 (ET)';
+    ping('closed_view');
     return;
   }
+  ping('open');
   buildVote();
   $('#send').addEventListener('click', submit);
   $('#sentIt').addEventListener('click', showConfirm);
