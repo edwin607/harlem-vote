@@ -128,7 +128,7 @@
       </div>
       <p class="err" id="sendErr" hidden></p>
       <p class="note" style="margin-top:14px">
-        Sends an email with your name, your two picks and your note to the Cambio Labs team.
+        Opens your email app with your name, your two picks and your note ready to send to the Cambio Labs team.
         Made a mistake? Just vote again — only your latest vote counts.
       </p>
     </section>
@@ -147,10 +147,13 @@
 
   <!-- email fallback -->
   <section id="fallback" class="panel" hidden>
-    <h2>One more step</h2>
-    <p class="lede">The direct send didn&rsquo;t go through from this device. Tap below — it opens your email app with everything filled in. Just press send.</p>
-    <div class="btnrow"><a class="btn" id="mailtoBtn" href="#">Open email app</a></div>
-    <p class="note" style="margin-top:12px">Or copy this and email it to <b>edwin@cambiolabs.org</b>:</p>
+    <h2>Last step — send it from your email app</h2>
+    <p class="lede">Your email app should have just opened with your vote already filled in and addressed to <b>edwin@cambiolabs.org</b>. Press send there and you&rsquo;re done.</p>
+    <div class="btnrow">
+      <a class="btn ghost" id="mailtoBtn" href="#">Open email app again</a>
+      <button class="btn" id="sentIt" type="button">I sent it</button>
+    </div>
+    <p class="note" style="margin-top:12px">No email app on this device? Copy this and email it to <b>edwin@cambiolabs.org</b>:</p>
     <div class="panel" style="margin-top:8px;background:#f4f2ec"><pre id="fallbackText" style="white-space:pre-wrap;font:14px/1.5 inherit"></pre></div>
   </section>
 
@@ -188,7 +191,6 @@ var NAMES = [
 ];
 var CLOSE_AT = new Date('2026-12-16T00:00:00-05:00'); /* end of Tuesday Dec 15, ET */
 var TO = 'edwin@cambiolabs.org';
-var ENDPOINT = 'https://formsubmit.co/ajax/' + TO;
 
 /* ---------- helpers ---------- */
 var $ = function(s){ return document.querySelector(s); };
@@ -305,35 +307,11 @@ function showFallback(){
   $('#fallback').scrollIntoView({block:'start'});
 }
 function submit(){
-  if(!window.fetch){ showFallback(); return; }
-  var btn = $('#send'); btn.disabled = true; btn.textContent = 'Sending…'; $('#sendErr').hidden = true;
-  var payload = {
-    _subject: 'Harlem vote — '+FELLOWS[fellow]+': '+markName(pick.mark)+' + '+nameFull(pick.name),
-    _template: 'table', _captcha: 'false',
-    Fellow: FELLOWS[fellow],
-    Mark: markName(pick.mark),
-    Name: nameFull(pick.name),
-    'Feedback / alternatives': pick.why.trim() || '(none)',
-    Sent_ET: new Date().toLocaleString('en-US', {timeZone:'America/New_York'}) + ' ET',
-    Link: location.href
-  };
-  var ctl = ('AbortController' in window) ? new AbortController() : null;
-  var slowHint = setTimeout(function(){ $('#sendHint').textContent = 'Still sending… if this takes too long, we\'ll switch to email.'; }, 5000);
-  var killer = setTimeout(function(){ if(ctl) ctl.abort(); }, 15000);
-  fetch(ENDPOINT, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json'}, body:JSON.stringify(payload), signal: ctl ? ctl.signal : undefined})
-    .then(function(r){ return r.json().catch(function(){return {};}).then(function(j){ return {ok:r.ok, j:j}; }); })
-    .then(function(res){
-      var msg = (res.j && (res.j.message||res.j.success)) || '';
-      if(res.ok && !/not activat|captcha|error/i.test(String(msg))){
-        store('hlv-voted', {fellow:fellow, at:Date.now()});
-        showConfirm();
-      } else {
-        /* activation pending or service complaint: still email-based, so offer mailto */
-        showFallback();
-      }
-    })
-    .catch(function(){ showFallback(); })
-    .finally(function(){ clearTimeout(slowHint); clearTimeout(killer); btn.disabled = false; btn.textContent = 'Send my vote'; sync(); });
+  /* no third party: open the voter's mail app with the ballot pre-filled,
+     then show the copyable version + "I sent it" path */
+  store('hlv-voted', {fellow:fellow, at:Date.now()});
+  try{ window.location.href = mailtoHref(); }catch(e){}
+  showFallback();
 }
 
 /* ---------- boot ---------- */
@@ -347,6 +325,7 @@ function start(){
   }
   buildVote();
   $('#send').addEventListener('click', submit);
+  $('#sentIt').addEventListener('click', showConfirm);
   var v = read('hlv-voted', null);
   if(v && v.fellow === fellow){
     /* welcome-back note, still allow re-vote */
